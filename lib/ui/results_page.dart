@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../analysis/pick_review.dart';
 import '../analysis/returns.dart';
 import '../app_state.dart';
 import '../models/models.dart';
@@ -14,6 +15,7 @@ import '../quote/quote_provider.dart';
 import '../quote/tencent_provider.dart';
 import '../storage/storage.dart';
 import 'kline_chart.dart';
+import 'pick_review_dialog.dart';
 
 /// 选股结果页：历史结果摘要 + 命中明细（FR-07 导出 CSV）。
 /// 支持单条删除；长按进入多选模式批量删除。
@@ -106,9 +108,8 @@ class _ResultsPageState extends State<ResultsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: _selecting
-            ? Text('已选 ${_selected.length} 项')
-            : const Text('选股结果'),
+        title:
+            _selecting ? Text('已选 ${_selected.length} 项') : const Text('选股结果'),
         leading: _selecting
             ? IconButton(
                 tooltip: '退出多选',
@@ -134,22 +135,18 @@ class _ResultsPageState extends State<ResultsPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _results.isEmpty
-              ? const Center(
-                  child: Text('暂无选股结果，先到"选股"页执行一次选股'))
+              ? const Center(child: Text('暂无选股结果，先到"选股"页执行一次选股'))
               : ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: _results.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, i) {
                     final r = _results[i];
-                    final time =
-                        DateFormat('MM-dd HH:mm').format(r.finishedAt);
+                    final time = DateFormat('MM-dd HH:mm').format(r.finishedAt);
                     final selected = _selected.contains(r.id);
                     return Card(
                       color: selected
-                          ? Theme.of(context)
-                              .colorScheme
-                              .primaryContainer
+                          ? Theme.of(context).colorScheme.primaryContainer
                           : null,
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
@@ -159,16 +156,16 @@ class _ResultsPageState extends State<ResultsPage> {
                                 : Icons.radio_button_unchecked)
                             : CircleAvatar(child: Text('${r.hitCount}')),
                         title: Text(r.strategyName,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600)),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(
                             '$time · 扫描${r.totalScanned}只 · 取数失败${r.fetchFailed}只'),
                         trailing: _selecting
                             ? null
                             : IconButton(
                                 tooltip: '删除',
-                                icon: const Icon(Icons.delete_outline,
-                                    size: 20),
+                                icon:
+                                    const Icon(Icons.delete_outline, size: 20),
                                 onPressed: () => _deleteOne(r),
                               ),
                         onLongPress: () => setState(() {
@@ -188,8 +185,7 @@ class _ResultsPageState extends State<ResultsPage> {
                               context,
                               MaterialPageRoute(
                                   builder: (_) => ResultDetailPage(
-                                      result: r,
-                                      appState: widget.appState)),
+                                      result: r, appState: widget.appState)),
                             ).then((_) => _refresh());
                           }
                         },
@@ -204,15 +200,26 @@ class _ResultsPageState extends State<ResultsPage> {
 class ResultDetailPage extends StatefulWidget {
   final ScanResult result;
   final AppState appState;
-  const ResultDetailPage({super.key, required this.result, required this.appState});
+  final ResultStore? store;
+  final PickReviewAnalyzer? reviewAnalyzer;
+  const ResultDetailPage({
+    super.key,
+    required this.result,
+    required this.appState,
+    this.store,
+    this.reviewAnalyzer,
+  });
 
   @override
   State<ResultDetailPage> createState() => _ResultDetailPageState();
 }
 
 class _ResultDetailPageState extends State<ResultDetailPage> {
-  final _store = ResultStore();
+  late final ResultStore _store = widget.store ?? ResultStore();
   late final List<StockPick> _picks = List.of(widget.result.picks);
+  late final PickReviewAnalyzer _reviewAnalyzer = widget.reviewAnalyzer ??
+      AiPickReviewService(
+          settingsStore: widget.appState.scanController.settingsStore);
 
   // ---- 收益测算状态 ----
   bool _measuring = false;
@@ -220,9 +227,16 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
   bool _measureDialogOpen = false;
   final _measureProgress = ValueNotifier<String>('准备中…');
 
+  // ---- AI 板块对照分析状态 ----
+  bool _reviewing = false;
+  bool _cancelReview = false;
+  bool _reviewDialogOpen = false;
+  final _reviewProgress = ValueNotifier<String>('准备中…');
+
   @override
   void dispose() {
     _measureProgress.dispose();
+    _reviewProgress.dispose();
     super.dispose();
   }
 
@@ -232,14 +246,16 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
     setState(() => _picks.removeAt(index));
     await _persist();
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context)
-      ..clearSnackBars();
+    final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
     messenger.showSnackBar(SnackBar(
       content: Text('已删除 ${p.name} (${p.code})'),
       behavior: SnackBarBehavior.floating,
+      persist: false,
+      duration: const Duration(seconds: 4),
       action: SnackBarAction(
         label: '撤销',
         onPressed: () async {
+          messenger.hideCurrentSnackBar();
           setState(() => _picks.insert(index.clamp(0, _picks.length), p));
           await _persist();
         },
@@ -268,13 +284,84 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
         _ => MultiSourceProvider(TencentProvider(), EastMoneyProvider()),
       };
 
+  /// AI 对照近两周大盘、行业与当前名单，只展示建议，不自动删除。
+  Future<void> _analyzePicks() async {
+    if (_reviewing) return;
+    if (_picks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('列表为空，没有可分析的标的'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+    setState(() => _reviewing = true);
+    _cancelReview = false;
+    _reviewProgress.value = '准备近两周行情数据…';
+    _reviewDialogOpen = true;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.auto_awesome_outlined),
+        title: const Text('AI 板块对照分析'),
+        content: ValueListenableBuilder<String>(
+          valueListenable: _reviewProgress,
+          builder: (_, text, __) => Text(text),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              _cancelReview = true;
+              _reviewProgress.value = '正在取消…';
+            },
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    PickReviewReport? report;
+    String? error;
+    try {
+      report = await _reviewAnalyzer.analyze(
+        List.of(_picks),
+        onProgress: (text) => _reviewProgress.value = text,
+        isCancelled: () => _cancelReview,
+      );
+    } catch (e) {
+      if (e is! PickReviewCancelledException) error = e.toString();
+    } finally {
+      if (_reviewDialogOpen && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+      _reviewDialogOpen = false;
+      if (mounted) setState(() => _reviewing = false);
+    }
+    if (!mounted || _cancelReview) return;
+    if (error != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('AI 板块分析失败'),
+          content: SelectableText(error!),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } else if (report != null) {
+      await showPickReviewReport(context, report);
+    }
+  }
+
   /// 收益测算：当前列表 → 最新行情，弹窗展示平均收益与逐只明细。
   Future<void> _calcReturns() async {
     if (_measuring) return;
     if (_picks.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('列表为空，没有可测算的标的'),
-          behavior: SnackBarBehavior.floating));
+          content: Text('列表为空，没有可测算的标的'), behavior: SnackBarBehavior.floating));
       return;
     }
     setState(() => _measuring = true);
@@ -414,7 +501,8 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('知道了'))
         ],
       ),
     );
@@ -425,7 +513,8 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
     final buf = StringBuffer('﻿代码,名称,收盘价,信号说明,信号时间\n');
     // 注意：字符串首字符为 ﻿ BOM，保证 Excel 正确识别 UTF-8
     for (final p in _picks) {
-      buf.writeln('${p.code},${p.name},${p.close},${p.signalDesc},${p.klineTime}');
+      buf.writeln(
+          '${p.code},${p.name},${p.close},${p.signalDesc},${p.klineTime}');
     }
     final dir = await getTemporaryDirectory();
     final file = File(
@@ -455,51 +544,80 @@ class _ResultDetailPageState extends State<ResultDetailPage> {
           ),
         ],
       ),
-      body: _picks.isEmpty
-          ? const Center(child: Text('列表已清空（全部手动删除）'))
-          : ListView.separated(
-              padding: const EdgeInsets.all(12),
-              itemCount: _picks.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 6),
-              itemBuilder: (context, i) {
-                final p = _picks[i];
-                return Card(
-                  child: ListTile(
-                    title: Text('${p.name} (${p.code})'),
-                    subtitle: Text('${p.signalDesc} · ${p.klineTime}'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          p.close.toStringAsFixed(2),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 16),
-                        ),
-                        IconButton(
-                          tooltip: '从结果中删除',
-                          icon: const Icon(Icons.remove_circle_outline,
-                              size: 20),
-                          onPressed: () => _removePick(i),
-                        ),
-                      ],
-                    ),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => KlineChartPage(
-                            stock: StockInfo(
-                                code: p.code, market: p.market, name: p.name),
-                            period: 'day',
-                            count: 120,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Column(
+              children: [
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed:
+                        _reviewing || _picks.isEmpty ? null : _analyzePicks,
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: Text(_reviewing ? 'AI 分析中…' : 'AI 近两周板块对照分析'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '对照大盘、行业与个股的 5／10 日表现，给出关注与剔除建议',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _picks.isEmpty
+                ? const Center(child: Text('列表已清空（全部手动删除）'))
+                : ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _picks.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
+                    itemBuilder: (context, i) {
+                      final p = _picks[i];
+                      return Card(
+                        child: ListTile(
+                          title: Text('${p.name} (${p.code})'),
+                          subtitle: Text('${p.signalDesc} · ${p.klineTime}'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                p.close.toStringAsFixed(2),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600, fontSize: 16),
+                              ),
+                              IconButton(
+                                tooltip: '从结果中删除',
+                                icon: const Icon(Icons.remove_circle_outline,
+                                    size: 20),
+                                onPressed: () => _removePick(i),
+                              ),
+                            ],
                           ),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => KlineChartPage(
+                                  stock: StockInfo(
+                                      code: p.code,
+                                      market: p.market,
+                                      name: p.name),
+                                  period: 'day',
+                                  count: 120,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       );
                     },
                   ),
-                );
-              },
-            ),
+          ),
+        ],
+      ),
     );
   }
 }
