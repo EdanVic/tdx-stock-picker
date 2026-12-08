@@ -30,6 +30,54 @@ class _ScanPageState extends State<ScanPage> {
     await widget.appState.scanController.run(s);
   }
 
+  bool _networkDialogVisible = false;
+
+  void _maybeShowNetworkPauseDialog(ScanController controller) {
+    if (_networkDialogVisible) return;
+    _networkDialogVisible = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || !controller.isNetworkPaused) {
+        _networkDialogVisible = false;
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            icon: const Icon(Icons.pause_circle_outline),
+            title: const Text('连续取数失败，已暂停'),
+            content: const Text(
+              '连续 ${ScanController.kConsecutiveFailureLimit} 只标的在自动重试后仍获取失败，'
+              '可能是当前网络异常或行情接口临时限制了 IP。\n\n'
+              '请通过系统快捷设置手动切换网络（例如开关一次飞行模式，或切换 Wi-Fi／移动网络）。'
+              '已完成的取数与进度会保留，继续后只处理剩余标的。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  controller.cancel();
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('取消任务'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  controller.resumeAfterNetworkChange();
+                },
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('继续选股'),
+              ),
+            ],
+          ),
+        ),
+      );
+      _networkDialogVisible = false;
+    });
+  }
+
   /// 策略公式是否含未来函数（解析失败按无处理，执行时会另行报错）。
   bool _hasFutureFunc(Strategy s) {
     try {
@@ -54,6 +102,8 @@ class _ScanPageState extends State<ScanPage> {
         builder: (context, _) {
           final p = controller.progress;
           final running = controller.isRunning;
+          final paused = p.status == ScanStatus.paused;
+          if (paused) _maybeShowNetworkPauseDialog(controller);
           return ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -65,9 +115,8 @@ class _ScanPageState extends State<ScanPage> {
                 items: strategies
                     .map((s) => DropdownMenuItem(value: s, child: Text(s.name)))
                     .toList(),
-                onChanged: running
-                    ? null
-                    : (v) => setState(() => _selected = v),
+                onChanged:
+                    running ? null : (v) => setState(() => _selected = v),
               ),
               const SizedBox(height: 12),
               if (_selected != null)
@@ -106,7 +155,8 @@ class _ScanPageState extends State<ScanPage> {
                   ),
                   child: Text(
                     '⚠️ 该策略含未来函数，信号可能漂移/重绘，结果仅供参考',
-                    style: TextStyle(fontSize: 12.5, color: Colors.amber.shade900),
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.amber.shade900),
                   ),
                 ),
               ],
@@ -116,15 +166,12 @@ class _ScanPageState extends State<ScanPage> {
               const SizedBox(height: 16),
               if (!running)
                 FilledButton.icon(
-                  onPressed: (_selected == null || strategies.isEmpty)
-                      ? null
-                      : _run,
+                  onPressed:
+                      (_selected == null || strategies.isEmpty) ? null : _run,
                   icon: const Icon(Icons.play_arrow),
                   label: Text(strategies.isEmpty
                       ? '请先到"策略"页创建策略'
-                      : (p.status == ScanStatus.done
-                          ? '再次执行选股'
-                          : '开始选股')),
+                      : (p.status == ScanStatus.done ? '再次执行选股' : '开始选股')),
                 ),
               if (p.status == ScanStatus.done && controller.lastResult != null)
                 Card(
@@ -132,10 +179,10 @@ class _ScanPageState extends State<ScanPage> {
                   child: ListTile(
                     leading: const Icon(Icons.check_circle),
                     title: Text('选股完成：命中 ${controller.lastResult!.hitCount} 只'),
-                    subtitle: Text(
-                        '扫描 ${controller.lastResult!.totalScanned} 只，'
-                        '取数失败 ${controller.lastResult!.fetchFailed} 只；'
-                        '请到下方"结果"页查看明细'),
+                    subtitle:
+                        Text('扫描 ${controller.lastResult!.totalScanned} 只，'
+                            '取数失败 ${controller.lastResult!.fetchFailed} 只；'
+                            '请到下方"结果"页查看明细'),
                   ),
                 ),
             ],
@@ -155,6 +202,8 @@ class _ScanPageState extends State<ScanPage> {
         statusText = '正在获取股票列表…';
       case ScanStatus.fetchingKlines:
         statusText = '正在拉取 K 线数据…';
+      case ScanStatus.paused:
+        statusText = '任务已暂停，等待切换网络';
       case ScanStatus.computing:
         statusText = '正在执行公式计算…';
       case ScanStatus.done:
@@ -178,7 +227,10 @@ class _ScanPageState extends State<ScanPage> {
           children: [
             Row(
               children: [
-                if (running)
+                if (p.status == ScanStatus.paused)
+                  Icon(Icons.pause_circle_outline,
+                      size: 20, color: theme.colorScheme.primary)
+                else if (running)
                   const SizedBox(
                     width: 16,
                     height: 16,
