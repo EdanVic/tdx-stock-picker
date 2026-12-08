@@ -6,8 +6,12 @@ import 'storage/storage.dart';
 
 /// 全局应用状态：策略存储 + 选股调度器。
 class AppState extends ChangeNotifier {
-  final StrategyStore strategyStore = StrategyStore();
-  final ScanController scanController = ScanController();
+  AppState({StrategyStore? strategyStore, ScanController? scanController})
+      : strategyStore = strategyStore ?? StrategyStore(),
+        scanController = scanController ?? ScanController();
+
+  final StrategyStore strategyStore;
+  final ScanController scanController;
 
   List<Strategy> strategies = [];
 
