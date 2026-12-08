@@ -124,21 +124,50 @@ void main() {
         List<double>.filled(n, 0),
         closes,
         List<double>.filled(n, 100),
-        List<String>.generate(n, (i) => '2026-01-${(i + 1).toString().padLeft(2, '0')}'),
+        List<String>.generate(
+            n, (i) => '2026-01-${(i + 1).toString().padLeft(2, '0')}'),
       );
     }
 
     test('① MACD 金叉', () {
       // 构造：前期下跌后反转 → 最后一天 DIF 上穿 DEA
       final closes = <double>[
-        20, 19.5, 19, 18.5, 18, 17.5, 17, 16.8, 16.5, 16.2,
-        16.0, 16.1, 16.3, 16.6, 17.0, 17.5, 18.0, 18.6, 19.2, 19.8,
-        20.4, 21.0, 21.6, 22.2, 22.8, 23.4, 24.0, 24.6, 25.2, 25.8,
+        20,
+        19.5,
+        19,
+        18.5,
+        18,
+        17.5,
+        17,
+        16.8,
+        16.5,
+        16.2,
+        16.0,
+        16.1,
+        16.3,
+        16.6,
+        17.0,
+        17.5,
+        18.0,
+        18.6,
+        19.2,
+        19.8,
+        20.4,
+        21.0,
+        21.6,
+        22.2,
+        22.8,
+        23.4,
+        24.0,
+        24.6,
+        25.2,
+        25.8,
       ];
       final f = CompiledFormula.compile(
           'DIF:=EMA(CLOSE,12)-EMA(CLOSE,26);\nDEA:=EMA(DIF,9);\nXG:CROSS(DIF,DEA);');
       // 判定放宽到最近 15 根：长期下跌后的反转初期应出现金叉
-      final desc = f.evalSignal(makeKline(closes), mode: 'RECENT_N', recentN: 15);
+      final desc =
+          f.evalSignal(makeKline(closes), mode: 'RECENT_N', recentN: 15);
       expect(desc, isNotNull, reason: '反转初期应出现 MACD 金叉');
     });
 
@@ -173,25 +202,55 @@ void main() {
       expect(() => CompiledFormula.compile('XG:UNKNOWN_FN(CLOSE,1);'),
           throwsA(isA<FormulaException>()));
       expect(() => CompiledFormula.compile('xg = ma(close, n)'),
-          throwsA(isA<FormulaException>()), reason: 'n 必须是整数常量');
+          throwsA(isA<FormulaException>()),
+          reason: 'n 必须是整数常量');
       expect(() => CompiledFormula.compile('xg = no_such_fn(close, 1)'),
-          throwsA(isA<FormulaException>()), reason: '不支持的函数');
+          throwsA(isA<FormulaException>()),
+          reason: '不支持的函数');
       expect(() => CompiledFormula.compile('xg = undefined_var + 1'),
-          throwsA(isA<FormulaException>()), reason: '未定义变量');
+          throwsA(isA<FormulaException>()),
+          reason: '未定义变量');
     });
 
     test('Python 风格语法（小写、= 赋值、and/or、==）', () {
       final closes = <double>[
-        20, 19.5, 19, 18.5, 18, 17.5, 17, 16.8, 16.5, 16.2,
-        16.0, 16.1, 16.3, 16.6, 17.0, 17.5, 18.0, 18.6, 19.2, 19.8,
-        20.4, 21.0, 21.6, 22.2, 22.8, 23.4, 24.0, 24.6, 25.2, 25.8,
+        20,
+        19.5,
+        19,
+        18.5,
+        18,
+        17.5,
+        17,
+        16.8,
+        16.5,
+        16.2,
+        16.0,
+        16.1,
+        16.3,
+        16.6,
+        17.0,
+        17.5,
+        18.0,
+        18.6,
+        19.2,
+        19.8,
+        20.4,
+        21.0,
+        21.6,
+        22.2,
+        22.8,
+        23.4,
+        24.0,
+        24.6,
+        25.2,
+        25.8,
       ];
-      final f = CompiledFormula.compile(
-          'dif = ema(close, 12) - ema(close, 26)\n'
-          'dea = ema(dif, 9)\n'
-          'xg = cross(dif, dea)');
-      final desc = f.evalSignal(makeKline(closes),
-          mode: 'RECENT_N', recentN: 15);
+      final f =
+          CompiledFormula.compile('dif = ema(close, 12) - ema(close, 26)\n'
+              'dea = ema(dif, 9)\n'
+              'xg = cross(dif, dea)');
+      final desc =
+          f.evalSignal(makeKline(closes), mode: 'RECENT_N', recentN: 15);
       expect(desc, isNotNull, reason: '反转初期应出现 MACD 金叉');
     });
 
@@ -208,7 +267,8 @@ void main() {
 
     test('变量名含数字（zhan5 类命名）', () {
       // 回归：标识符后续字符须含数字，不能把一个名字切成"标识符+数字"两段
-      final f = CompiledFormula.compile('zhan5 = count(close > 0, 5)\nxg = zhan5 >= 5');
+      final f = CompiledFormula.compile(
+          'zhan5 = count(close > 0, 5)\nxg = zhan5 >= 5');
       final k = makeKline(List<double>.generate(10, (i) => i + 1.0));
       expect(f.eval(k).containsKey('XG'), isTrue);
     });
@@ -218,7 +278,8 @@ void main() {
       final k = makeKline(const <double>[1.0, 2, 2, 3]);
       final out = f.eval(k);
       expect(out['XG']![2], 0.0, reason: '第3根=2、第1根=1，不等');
-      expect(out['XG']![3], 1.0, reason: '第4根=3 与第2根=2… ref(close,2) 取第2根=2，第3根 close=2，相等');
+      expect(out['XG']![3], 1.0,
+          reason: '第4根=3 与第2根=2… ref(close,2) 取第2根=2，第3根 close=2，相等');
     });
 
     test('最近 N 根信号判定', () {
@@ -230,6 +291,204 @@ void main() {
       expect(f.evalSignal(k), isNull);
       expect(f.evalSignal(k, mode: 'RECENT_N', recentN: 8), isNotNull);
       expect(f.evalSignal(k, mode: 'RECENT_N', recentN: 5), isNull);
+    });
+  });
+
+  group('进阶递归、区间与统计函数', () {
+    test('DMA 动态递推：A 为序列，首根作为初值', () {
+      final x = <double>[10.0, 20, 30, 40];
+      final a = <double>[0.1, 0.2, 0.5, 1.0];
+      final y = DMA(x, a);
+      expectClose(y[0], 10.0);
+      expectClose(y[1], 12.0); // 0.2*20 + 0.8*10
+      expectClose(y[2], 21.0); // 0.5*30 + 0.5*12
+      expectClose(y[3], 40.0); // alpha=1，完全采用当前值
+      final constant = DMA(x, List<double>.filled(4, 0.2));
+      final sma = SMA(x, 5, 1);
+      for (var i = 0; i < x.length; i++) {
+        expectClose(constant[i], sma[i], 'DMA(X,0.2) 等价 SMA(X,5,1)');
+      }
+    });
+
+    test('WMA 线性加权：最新一根权重最大', () {
+      final y = WMA(const <double>[1.0, 2, 3, 4, 5], 3);
+      expectClose(y[1], double.nan);
+      expectClose(y[2], 14 / 6);
+      expectClose(y[4], 26 / 6);
+    });
+
+    test('VALUEWHEN 条件跟随并递归保持上次取值', () {
+      final cond = <double>[0.0, 1, 0, 1, 0];
+      final x = <double>[10.0, 11, 12, 13, 14];
+      final y = VALUEWHEN(cond, x);
+      expectClose(y[0], double.nan);
+      expectClose(y[1], 11.0);
+      expectClose(y[2], 11.0);
+      expectClose(y[3], 13.0);
+      expectClose(y[4], 13.0);
+    });
+
+    test('BARSSINCE 只以第一次成立为起点', () {
+      final y = BARSSINCE(const <double>[0.0, 0, 1, 0, 1, 0]);
+      expectClose(y[0], double.nan);
+      expectClose(y[1], double.nan);
+      expectClose(y[2], 0.0);
+      expectClose(y[3], 1.0);
+      expectClose(y[4], 2.0, '后续成立不重置第一次成立的起点');
+      expectClose(y[5], 3.0);
+    });
+
+    test('BARSLASTCOUNT 连续成立计数', () {
+      final y = BARSLASTCOUNT(const <double>[0.0, 1, 1, 0, 1, 1, 1]);
+      expect(y, <double>[0, 1, 2, 0, 1, 2, 3]);
+    });
+
+    test('HHVBARS / LLVBARS 返回窗口极值距离', () {
+      final x = <double>[1.0, 3, 2, 4, 3];
+      final hh = HHVBARS(x, 3);
+      final ll = LLVBARS(x, 3);
+      expectClose(hh[1], double.nan);
+      expectClose(hh[2], 1.0);
+      expectClose(hh[3], 0.0);
+      expectClose(hh[4], 1.0);
+      expectClose(ll[2], 2.0);
+      expectClose(ll[4], 2.0);
+    });
+
+    test('SUMBARS 返回累计达到目标所需的最小根数（含当前）', () {
+      final x = <double>[2.0, 3, 4, 5];
+      final y = SUMBARS(x, List<double>.filled(4, 4));
+      expectClose(y[0], double.nan);
+      expectClose(y[1], 2.0);
+      expectClose(y[2], 1.0);
+      expectClose(y[3], 1.0);
+    });
+
+    test('EVERY / EXIST 窗口语义', () {
+      expect(
+          EVERY(const <double>[1.0, 1, 0, 1, 1], 2), <double>[0, 1, 0, 0, 1]);
+      expect(
+          EXIST(const <double>[0.0, 0, 1, 0, 0], 3), <double>[0, 0, 1, 1, 1]);
+    });
+
+    test('LAST 前 A 根到前 B 根持续成立', () {
+      final cond = <double>[1.0, 1, 0, 1, 1, 1, 1];
+      final y = LAST(cond, 3, 1);
+      expectClose(y[5], 0.0, '前 3 到前 1 根包含 cond[2]=0');
+      expectClose(y[6], 1.0, 'cond[3..5] 全部成立');
+      expectClose(LAST(cond, 0, 0)[2], 0.0, 'A=0 表示从首根开始');
+    });
+
+    test('LONGCROSS 要求此前连续 N 根位于下方', () {
+      final a = <double>[0.0, 0, 0, 2, 1, 3];
+      final b = List<double>.filled(6, 1.0);
+      final y = LONGCROSS(a, b, 2);
+      expectClose(y[3], 1.0);
+      expectClose(y[5], 0.0, '此前两根并非都严格低于 B');
+    });
+
+    test('BETWEEN 支持边界与上下限反序', () {
+      final y = BETWEEN(
+        const <double>[5.0, 11, 7, double.nan],
+        List<double>.filled(4, 10),
+        List<double>.filled(4, 3),
+      );
+      expectClose(y[0], 1.0);
+      expectClose(y[1], 0.0);
+      expectClose(y[2], 1.0);
+      expectClose(y[3], double.nan);
+    });
+
+    test('STD / STDP / AVEDEV 统计口径', () {
+      final x = <double>[1.0, 2, 3, 4];
+      expectClose(STD(x, 3)[2], 1.0, '样本标准差分母 N-1');
+      expectClose(STDP(x, 3)[2], sqrt(2 / 3), '总体标准差分母 N');
+      expectClose(AVEDEV(x, 3)[2], 2 / 3);
+      expect(() => STD(x, 1), throwsA(isA<ArgumentError>()));
+    });
+
+    test('SLOPE / FORCAST 最小二乘线性回归', () {
+      final x = <double>[1.0, 2, 3, 4, 6];
+      expectClose(SLOPE(x, 3)[2], 1.0);
+      expectClose(SLOPE(x, 3)[4], 1.5);
+      expectClose(FORCAST(x, 3)[2], 3.0);
+      expectClose(FORCAST(x, 3)[4], 35 / 6);
+    });
+
+    test('SQRT / POW 数学运算及无效值', () {
+      final root = SQRT(const <double>[4.0, -1, 9]);
+      expectClose(root[0], 2.0);
+      expectClose(root[1], double.nan);
+      expectClose(root[2], 3.0);
+      final power = POW(const <double>[2.0, 3], const <double>[3.0, 2]);
+      expectClose(power[0], 8.0);
+      expectClose(power[1], 9.0);
+    });
+
+    test('20 个新增函数全部完成公式注册、求值且非未来函数', () {
+      const expressions = <String, String>{
+        'DMA': 'dma(close, 0.2)',
+        'WMA': 'wma(close, 3)',
+        'VALUEWHEN': 'valuewhen(close > open, close)',
+        'BARSSINCE': 'barssince(close > open)',
+        'BARSLASTCOUNT': 'barslastcount(close > open)',
+        'HHVBARS': 'hhvbars(close, 3)',
+        'LLVBARS': 'llvbars(close, 3)',
+        'SUMBARS': 'sumbars(close, 10)',
+        'EVERY': 'every(close > open, 3)',
+        'EXIST': 'exist(close > open, 3)',
+        'LAST': 'last(close > open, 3, 1)',
+        'LONGCROSS': 'longcross(close, ma(close, 3), 2)',
+        'BETWEEN': 'between(close, low, high)',
+        'STD': 'std(close, 3)',
+        'STDP': 'stdp(close, 3)',
+        'AVEDEV': 'avedev(close, 3)',
+        'SLOPE': 'slope(close, 3)',
+        'FORCAST': 'forcast(close, 3)',
+        'SQRT': 'sqrt(close)',
+        'POW': 'pow(close, 2)',
+      };
+      final closes = <double>[10.0, 11, 10.5, 12, 13, 12.5, 14, 15];
+      final k = KlineData(
+        closes.map((v) => v - 0.5).toList(),
+        closes.map((v) => v + 1).toList(),
+        closes.map((v) => v - 1).toList(),
+        closes,
+        List<double>.filled(closes.length, 1000),
+        List<String>.generate(closes.length, (i) => '$i'),
+      );
+      for (final entry in expressions.entries) {
+        final formula = CompiledFormula.compile('xg = ${entry.value}');
+        expect(formula.hasFutureFunctions, isFalse, reason: entry.key);
+        expect(formula.eval(k)['XG']!.length, closes.length, reason: entry.key);
+      }
+      expect(() => CompiledFormula.compile('xg = dma(close, 1.2)').eval(k),
+          throwsA(isA<FormulaException>()));
+      expect(() => CompiledFormula.compile('xg = std(close, 1)').eval(k),
+          throwsA(isA<FormulaException>()));
+      expect(
+          () =>
+              CompiledFormula.compile('xg = last(close > open, 1, 2)').eval(k),
+          throwsA(isA<FormulaException>()));
+    });
+
+    test('语法文档 DMA / VALUEWHEN 组合示例可编译求值', () {
+      final formula = CompiledFormula.compile(
+          'entry_price = valuewhen(cross(ma(close, 5), ma(close, 10)), close)\n'
+          'dma_line = dma(close, 0.2)\n'
+          'xg = cross(close, dma_line) and close > entry_price * 0.98');
+      final closes = List<double>.generate(
+          40, (i) => 10 + (i % 9) * 0.4 + (i > 20 ? 2.0 : 0.0));
+      final k = KlineData(
+        closes.map((v) => v - 0.3).toList(),
+        closes.map((v) => v + 0.5).toList(),
+        closes.map((v) => v - 0.5).toList(),
+        closes,
+        List<double>.filled(closes.length, 1000),
+        List<String>.generate(closes.length, (i) => '$i'),
+      );
+      expect(formula.hasFutureFunctions, isFalse);
+      expect(formula.eval(k)['XG']!.length, closes.length);
     });
   });
 
@@ -292,11 +551,13 @@ void main() {
     });
 
     test('公式级 ZIG 拐点判定（波峰处阶梯跳升）', () {
-      final f = CompiledFormula.compile(
-          'z = zig(close, 10)\nxg = z > ref(z, 1)');
+      final f =
+          CompiledFormula.compile('z = zig(close, 10)\nxg = z > ref(z, 1)');
       final k = KlineData(
-          List<double>.filled(10, 0), List<double>.from(x),
-          List<double>.from(x), List<double>.from(x),
+          List<double>.filled(10, 0),
+          List<double>.from(x),
+          List<double>.from(x),
+          List<double>.from(x),
           List<double>.filled(10, 100),
           List<String>.generate(10, (i) => '$i'));
       final out = f.eval(k)['XG']!;
@@ -307,30 +568,43 @@ void main() {
     });
 
     test('hasFutureFunctions 检测', () {
-      expect(CompiledFormula.compile('xg = close > ma(close, 5)').hasFutureFunctions,
+      expect(
+          CompiledFormula.compile('xg = close > ma(close, 5)')
+              .hasFutureFunctions,
           isFalse);
-      expect(CompiledFormula.compile('xg = zig(close, 5) > 0').hasFutureFunctions,
+      expect(
+          CompiledFormula.compile('xg = zig(close, 5) > 0').hasFutureFunctions,
           isTrue);
-      expect(CompiledFormula.compile('xg = peak(close, 5, 1) > 100').hasFutureFunctions,
+      expect(
+          CompiledFormula.compile('xg = peak(close, 5, 1) > 100')
+              .hasFutureFunctions,
           isTrue);
       expect(
           CompiledFormula.compile(
                   'a = ma(close, 5)\nb = ma(close, 10)\nxg = backset(cross(a, b), 3) > 0')
               .hasFutureFunctions,
           isTrue);
-      expect(CompiledFormula.compile('xg = refx(close, 1) > close').hasFutureFunctions,
+      expect(
+          CompiledFormula.compile('xg = refx(close, 1) > close')
+              .hasFutureFunctions,
           isTrue);
-      expect(CompiledFormula.compile('xg = ref(close, -1) > close').hasFutureFunctions,
-          isTrue, reason: '负偏移引用未来');
-      expect(CompiledFormula.compile('xg = ref(close, 1) > 0').hasFutureFunctions,
+      expect(
+          CompiledFormula.compile('xg = ref(close, -1) > close')
+              .hasFutureFunctions,
+          isTrue,
+          reason: '负偏移引用未来');
+      expect(
+          CompiledFormula.compile('xg = ref(close, 1) > 0').hasFutureFunctions,
           isFalse);
-      expect(CompiledFormula.compile('xg = filter(close > open, 5)').hasFutureFunctions,
-          isFalse, reason: 'filter 不是未来函数');
+      expect(
+          CompiledFormula.compile('xg = filter(close > open, 5)')
+              .hasFutureFunctions,
+          isFalse,
+          reason: 'filter 不是未来函数');
     });
 
     test('函数速用示例公式可编译可求值', () {
-      final f = CompiledFormula.compile(
-          'z = zig(close, 8)\n'
+      final f = CompiledFormula.compile('z = zig(close, 8)\n'
           'tg = trough(close, 8, 1)\n'
           'xg = close < tg * 1.03 and close > ref(close, 1)');
       final k = KlineData(
