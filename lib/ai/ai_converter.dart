@@ -193,16 +193,30 @@ class AiConverter {
     return reply.trim().isEmpty ? '连接成功' : reply.trim();
   }
 
+  /// 通用对话补全：供板块对照分析等非公式任务复用同一套 AI 配置。
+  Future<String> complete({
+    required String system,
+    required String user,
+    int? maxTokens,
+  }) async {
+    _checkConfig();
+    if (user.trim().isEmpty) throw AiConvertException('分析数据为空');
+    return _chatWithTempFallback([
+      {'role': 'system', 'content': system},
+      {'role': 'user', 'content': user},
+    ], maxTokens: maxTokens);
+  }
+
   /// 配置预检：API 地址 / 密钥 / 模型缺一不可。
   void _checkConfig() {
     if (baseUrl.trim().isEmpty) {
-      throw AiConvertException('未配置接口地址（设置页 → AI 公式转换 → 接口地址）');
+      throw AiConvertException('未配置接口地址（设置页 → AI 服务配置 → 接口地址）');
     }
     if (apiKey.trim().isEmpty) {
-      throw AiConvertException('未配置 API 密钥（设置页 → AI 公式转换）');
+      throw AiConvertException('未配置 API 密钥（设置页 → AI 服务配置）');
     }
     if (model.trim().isEmpty) {
-      throw AiConvertException('未配置模型（设置页 → AI 公式转换 → 模型，'
+      throw AiConvertException('未配置模型（设置页 → AI 服务配置 → 模型，'
           '如 kimi-for-coding / moonshot-v1-8k）');
     }
   }
@@ -210,12 +224,13 @@ class AiConverter {
   /// 发送 chat 请求；若服务端报 temperature 限制则带 temperature=1 重试一次。
   /// 注意：部分模型（如 Kimi 订阅版 k 系列）固定 temperature=1，
   /// 首请求不发 temperature。
-  Future<String> _chatWithTempFallback(List<Map<String, String>> messages) async {
+  Future<String> _chatWithTempFallback(List<Map<String, String>> messages,
+      {int? maxTokens}) async {
     try {
-      return await _chat(messages);
+      return await _chat(messages, maxTokens: maxTokens);
     } on AiConvertException catch (e) {
       if (e.message.toLowerCase().contains('temperature')) {
-        return await _chat(messages, temperature: 1);
+        return await _chat(messages, maxTokens: maxTokens, temperature: 1);
       }
       rethrow;
     }
