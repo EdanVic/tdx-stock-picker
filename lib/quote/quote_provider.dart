@@ -143,7 +143,9 @@ class EastMoneyProvider implements QuoteProvider {
         final price = m['f2']; // '-' 表示停牌
         final market = code.startsWith('6')
             ? 'SH'
-            : (code.startsWith('8') || code.startsWith('4')) ? 'BJ' : 'SZ';
+            : (code.startsWith('8') || code.startsWith('4'))
+                ? 'BJ'
+                : 'SZ';
         out.add(StockInfo(
           code: code,
           market: market,
@@ -160,7 +162,8 @@ class EastMoneyProvider implements QuoteProvider {
   }
 
   @override
-  Future<List<Kline>> fetchKline(StockInfo stock, String period, int count) async {
+  Future<List<Kline>> fetchKline(
+      StockInfo stock, String period, int count) async {
     final klt = _klt[period];
     if (klt == null) throw QuoteException('不支持的周期 $period');
     // 镜像轮询：任一镜像成功即返回；全部失败抛最后错误（外层还有 3 次退避重试）
@@ -200,8 +203,8 @@ class EastMoneyProvider implements QuoteProvider {
       final parts = (line as String).split(',');
       if (parts.length < 6) continue;
       double d(String s) => double.tryParse(s) ?? 0;
-      out.add(Kline(parts[0], d(parts[1]), d(parts[3]), d(parts[4]), d(parts[2]),
-          d(parts[5])));
+      out.add(Kline(parts[0], d(parts[1]), d(parts[3]), d(parts[4]),
+          d(parts[2]), d(parts[5])));
     }
     return out;
   }
@@ -235,6 +238,7 @@ class QuoteClient {
     int count, {
     void Function(int done, int ok, int failed)? onProgress,
     bool Function()? isCancelled,
+    Future<void> Function()? waitIfPaused,
     int? concurrency,
     Duration? minInterval,
   }) async {
@@ -247,6 +251,8 @@ class QuoteClient {
 
     Future<void> worker() async {
       while (true) {
+        // 协作暂停：不再领取新标的；已在途请求完成后也会停在这里。
+        await waitIfPaused?.call();
         if (isCancelled?.call() ?? false) return;
         // Dart 单线程事件循环：removeAt 与计数更新均为原子操作
         if (queue.isEmpty) return;
@@ -254,6 +260,9 @@ class QuoteClient {
         List<Kline>? k;
         var attempt = 0;
         while (true) {
+          // 重试前也检查暂停，避免其他 worker 触发熔断后继续打请求。
+          await waitIfPaused?.call();
+          if (isCancelled?.call() ?? false) return;
           // 限频：保证请求最小间隔
           final now = DateTime.now();
           final wait = interval - now.difference(lastRequest);
