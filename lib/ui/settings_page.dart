@@ -161,8 +161,8 @@ class _SettingsPageState extends State<SettingsPage> {
         }
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('结果摘要已清空'), behavior: SnackBarBehavior.floating));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('结果摘要已清空'), behavior: SnackBarBehavior.floating));
       }
     }
   }
@@ -217,8 +217,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 value: _concurrency.toDouble(),
                 min: SettingsStore.kMinConcurrency.toDouble(),
                 max: SettingsStore.kMaxConcurrency.toDouble(),
-                divisions:
-                    SettingsStore.kMaxConcurrency - SettingsStore.kMinConcurrency,
+                divisions: SettingsStore.kMaxConcurrency -
+                    SettingsStore.kMinConcurrency,
                 label: '$_concurrency 并发',
                 onChanged: (v) => _setConcurrency(v.round()),
               ),
@@ -264,9 +264,9 @@ class _SettingsPageState extends State<SettingsPage> {
           const Divider(),
           ListTile(
             leading: const Icon(Icons.auto_awesome_outlined),
-            title: const Text('AI 公式转换'),
-            subtitle: const Text('在策略编辑页点右上角 ✨ 图标，粘贴任意软件的公式，'
-                'AI 改写为本 APP 语法。使用 OpenAI 兼容接口，密钥只保存在本机。'),
+            title: const Text('AI 服务配置'),
+            subtitle: const Text('用于策略公式转换与选股结果板块对照分析。'
+                '使用 OpenAI 兼容接口，密钥只保存在本机。'),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -285,9 +285,9 @@ class _SettingsPageState extends State<SettingsPage> {
                         value: 'kimi-sub',
                         child: Text('Kimi 订阅版（会员 Coding 计划）')),
                     DropdownMenuItem(
-                        value: 'moonshot',
-                        child: Text('Moonshot 开放平台（按量付费）')),
-                    DropdownMenuItem(value: 'deepseek', child: Text('DeepSeek')),
+                        value: 'moonshot', child: Text('Moonshot 开放平台（按量付费）')),
+                    DropdownMenuItem(
+                        value: 'deepseek', child: Text('DeepSeek')),
                   ],
                   onChanged: (v) {
                     if (v == null) return;
@@ -296,7 +296,10 @@ class _SettingsPageState extends State<SettingsPage> {
                           'https://api.kimi.com/coding/v1',
                           'kimi-for-coding'
                         ),
-                      'deepseek' => ('https://api.deepseek.com/v1', 'deepseek-chat'),
+                      'deepseek' => (
+                          'https://api.deepseek.com/v1',
+                          'deepseek-chat'
+                        ),
                       _ => ('https://api.moonshot.cn/v1', 'moonshot-v1-8k'),
                     };
                     setState(() {
@@ -380,7 +383,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const ListTile(
             leading: Icon(Icons.tag),
             title: Text('版本'),
-            subtitle: Text('V2.4.0 · tdx选股药丸'),
+            subtitle: Text('V2.7.0 · tdx选股药丸'),
           ),
         ],
       ),
@@ -439,8 +442,7 @@ class RecZoneTrackShape extends RoundedRectSliderTrackShape {
     double t(double v) => (v - _min) / (_max - _min);
     final left = track.left + t(_recLo) * track.width;
     final zoneWidth = (t(_recHi) - t(_recLo)) * track.width;
-    final rect =
-        Rect.fromLTWH(left, track.top, zoneWidth, track.height);
+    final rect = Rect.fromLTWH(left, track.top, zoneWidth, track.height);
     context.canvas.drawRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(track.height / 2)),
       Paint()..color = const Color(0xFF4CAF50).withOpacity(0.45),
