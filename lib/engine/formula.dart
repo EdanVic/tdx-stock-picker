@@ -4,7 +4,8 @@
 /// - 一行一条语句，用换行或 `;` 分隔；
 /// - 赋值 `name = 表达式`；选股信号取最后一条语句（或显式的 xg 输出）；
 /// - 序列常量：close/open/high/low/volume（别名 c/o/h/l/v，大小写不敏感）；
-/// - 函数：ma/ema/sma/ref/llv/hhv/sum/count/cross/if/abs/max/min（小写）；
+/// - 内置 43 个函数，完整定义见 assets/ai_syntax.md；
+///   含 DMA/VALUEWHEN 递归、区间条件、统计与数学函数；
 ///   未来函数族：zig/ziga/peak/peakbars/trough/troughbars/backset/refx（见
 ///   [CompiledFormula.hasFutureFunctions]，含未来函数的策略会被标记警示）；
 /// - 运算符：`+ - * /`、比较 `> < >= <= == !=`、逻辑 `and or not`；
@@ -37,7 +38,9 @@ class _Token {
   final double num;
   final int pos;
   _Token(this.type, this.text, this.pos) : num = 0;
-  _Token.number(this.text, this.pos) : type = _TokType.number, num = double.parse(text);
+  _Token.number(this.text, this.pos)
+      : type = _TokType.number,
+        num = double.parse(text);
   @override
   String toString() => '$_TokType($text)';
 }
@@ -56,7 +59,8 @@ List<_Token> _tokenize(String src) {
       i++;
       continue;
     }
-    if (isDigit(c) || (c == 46 && i + 1 < src.length && isDigit(src.codeUnitAt(i + 1)))) {
+    if (isDigit(c) ||
+        (c == 46 && i + 1 < src.length && isDigit(src.codeUnitAt(i + 1)))) {
       final start = i;
       while (i < src.length) {
         final c2 = src.codeUnitAt(i);
@@ -78,7 +82,8 @@ List<_Token> _tokenize(String src) {
     if (isAlpha(c)) {
       final start = i;
       while (i < src.length && isAlpha(src.codeUnitAt(i))) i++;
-      tokens.add(_Token(_TokType.ident, src.substring(start, i).toUpperCase(), start));
+      tokens.add(
+          _Token(_TokType.ident, src.substring(start, i).toUpperCase(), start));
       continue;
     }
     final two = i + 1 < src.length ? src.substring(i, i + 2) : '';
@@ -160,8 +165,8 @@ class _Parser {
 
   void expect(String op) {
     if (!accept(op)) {
-      throw FormulaException('期望 "$op"，遇到 "${peek.text.isEmpty ? "结尾" : peek.text}"',
-          peek.pos);
+      throw FormulaException(
+          '期望 "$op"，遇到 "${peek.text.isEmpty ? "结尾" : peek.text}"', peek.pos);
     }
   }
 
@@ -233,8 +238,19 @@ class _Parser {
     return _parsePrimary();
   }
 
-  static const _seriesConsts = {'CLOSE', 'OPEN', 'HIGH', 'LOW', 'VOL', 'AMOUNT',
-      'C', 'O', 'H', 'L', 'V'};
+  static const _seriesConsts = {
+    'CLOSE',
+    'OPEN',
+    'HIGH',
+    'LOW',
+    'VOL',
+    'AMOUNT',
+    'C',
+    'O',
+    'H',
+    'L',
+    'V'
+  };
 
   _Node _parsePrimary() {
     final t = peek;
@@ -300,8 +316,7 @@ class CompiledFormula {
       final m = RegExp(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(:=|:|=)\s*(.+)$')
           .firstMatch(stmt);
       if (m == null) {
-        throw FormulaException(
-            '语句 "$stmt" 不是合法赋值（name = 表达式）或输出（NAME:表达式）');
+        throw FormulaException('语句 "$stmt" 不是合法赋值（name = 表达式）或输出（NAME:表达式）');
       }
       final name = m.group(1)!.toUpperCase();
       final isOutput = m.group(2) == ':';
@@ -309,8 +324,8 @@ class CompiledFormula {
       final parser = _Parser(_tokenize(exprSrc));
       final expr = parser.parseExpr();
       if (parser.peek.type != _TokType.eof) {
-        throw FormulaException('表达式末尾有多余内容 "${parser.peek.text}"',
-            parser.peek.pos);
+        throw FormulaException(
+            '表达式末尾有多余内容 "${parser.peek.text}"', parser.peek.pos);
       }
       statements.add(_Statement(name, isOutput, expr));
     }
@@ -319,13 +334,23 @@ class CompiledFormula {
     }
     // Python 风格：无显式 `:` 输出时，最后一条语句即为选股信号
     if (!statements.any((s) => s.isOutput)) {
-      statements[statements.length - 1] = _Statement(
-          statements.last.name, true, statements.last.expr);
+      statements[statements.length - 1] =
+          _Statement(statements.last.name, true, statements.last.expr);
     }
     // 语义校验：函数名、参数个数、变量引用必须在编译期可判定
     final defined = <String>{
-      'CLOSE', 'OPEN', 'HIGH', 'LOW', 'VOL', 'VOLUME', 'AMOUNT',
-      'C', 'O', 'H', 'L', 'V',
+      'CLOSE',
+      'OPEN',
+      'HIGH',
+      'LOW',
+      'VOL',
+      'VOLUME',
+      'AMOUNT',
+      'C',
+      'O',
+      'H',
+      'L',
+      'V',
     };
     for (final stmt in statements) {
       _validate(stmt.expr, defined);
@@ -335,9 +360,14 @@ class CompiledFormula {
   }
 
   static const _knownFuncs = {
-    'MA': 2, 'EMA': 2, 'SMA': 3, 'REF': 2, 'LLV': 2, 'HHV': 2,
-    'SUM': 2, 'COUNT': 2, 'BARSLAST': 1, 'ABS': 1, 'MAX': 2, 'MIN': 2,
-    'IF': 3, 'CROSS': 2,
+    'MA': 2, 'EMA': 2, 'SMA': 3, 'DMA': 2, 'WMA': 2,
+    'REF': 2, 'LLV': 2, 'HHV': 2, 'SUM': 2, 'COUNT': 2,
+    'BARSLAST': 1, 'BARSSINCE': 1, 'BARSLASTCOUNT': 1,
+    'HHVBARS': 2, 'LLVBARS': 2, 'SUMBARS': 2, 'VALUEWHEN': 2,
+    'ABS': 1, 'MAX': 2, 'MIN': 2, 'IF': 3, 'CROSS': 2,
+    'EVERY': 2, 'EXIST': 2, 'LAST': 3, 'LONGCROSS': 3, 'BETWEEN': 3,
+    'STD': 2, 'STDP': 2, 'AVEDEV': 2, 'SLOPE': 2, 'FORCAST': 2,
+    'SQRT': 1, 'POW': 2,
     // 未来函数族（语义对齐通达信官方说明，见 functions.dart）
     'ZIG': 2, 'ZIGA': 2, 'BACKSET': 2, 'REFX': 2,
     'PEAK': 3, 'PEAKBARS': 3, 'TROUGH': 3, 'TROUGHBARS': 3,
@@ -347,7 +377,14 @@ class CompiledFormula {
 
   /// 未来函数名单：这些函数会引用未来数据，信号可能漂移/重绘。
   static const _futureFuncs = {
-    'ZIG', 'ZIGA', 'BACKSET', 'REFX', 'PEAK', 'PEAKBARS', 'TROUGH', 'TROUGHBARS',
+    'ZIG',
+    'ZIGA',
+    'BACKSET',
+    'REFX',
+    'PEAK',
+    'PEAKBARS',
+    'TROUGH',
+    'TROUGHBARS',
   };
 
   /// 本公式是否使用了未来函数（含 ref(x, -n) 负偏移引用未来）。
@@ -467,8 +504,7 @@ extension CompiledFormulaEval on CompiledFormula {
   /// - mode = LAST_BAR：最后一根输出为 1；
   /// - mode = RECENT_N(n)：最近 n 根内存在 1。
   /// 返回 null 表示不触发，否则返回触发说明。
-  String? evalSignal(KlineData k,
-      {String mode = 'LAST_BAR', int recentN = 3}) {
+  String? evalSignal(KlineData k, {String mode = 'LAST_BAR', int recentN = 3}) {
     final outputs = eval(k);
     final sig = outputs[outputs.keys.last]!;
     bool hit;
@@ -505,9 +541,7 @@ extension CompiledFormulaEval on CompiledFormula {
         return c.map((v) => v.isNaN ? v : -v).toList();
       }
       // NOT
-      return c
-          .map((v) => v.isNaN ? 0.0 : (v == 0 ? 1.0 : 0.0))
-          .toList();
+      return c.map((v) => v.isNaN ? 0.0 : (v == 0 ? 1.0 : 0.0)).toList();
     }
     if (node is _BinNode) {
       final a = _evalNode(node.left, ctx);
@@ -568,6 +602,16 @@ extension CompiledFormulaEval on CompiledFormula {
     throw FormulaException('第 ${i + 1} 个参数必须是整数常量');
   }
 
+  /// 提取带下限的周期参数，在求值前给出明确的公式错误。
+  int _periodArg(List<_Node> argNodes, List<List<double>> args, int i,
+      {int min = 1}) {
+    final v = _intArg(argNodes, args, i);
+    if (v < min) {
+      throw FormulaException('第 ${i + 1} 个参数必须是大于等于 $min 的整数常量');
+    }
+    return v;
+  }
+
   /// 提取数值常量参数（如 ZIG(C,5) 中的 5，允许小数与负号）。
   double _numArg(List<_Node> argNodes, List<List<double>> args, int i) {
     final v = CompiledFormula._constNum(argNodes[i]);
@@ -575,8 +619,8 @@ extension CompiledFormulaEval on CompiledFormula {
     throw FormulaException('第 ${i + 1} 个参数必须是数字常量');
   }
 
-  List<double> _applyFunc(
-      String name, List<List<double>> args, List<_Node> argNodes, _EvalContext ctx) {
+  List<double> _applyFunc(String name, List<List<double>> args,
+      List<_Node> argNodes, _EvalContext ctx) {
     List<double> s(int i) => args[i];
     switch (name) {
       case 'MA':
@@ -584,7 +628,16 @@ extension CompiledFormulaEval on CompiledFormula {
       case 'EMA':
         return EMA(s(0), _intArg(argNodes, args, 1));
       case 'SMA':
-        return SMA(s(0), _intArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+        return SMA(
+            s(0), _intArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+      case 'DMA':
+        final alpha = CompiledFormula._constNum(argNodes[1]);
+        if (alpha != null && (alpha < 0 || alpha > 1)) {
+          throw FormulaException('DMA 的第 2 个参数 A 必须在 0~1 之间');
+        }
+        return DMA(s(0), s(1));
+      case 'WMA':
+        return WMA(s(0), _periodArg(argNodes, args, 1));
       case 'REF':
         return REF(s(0), _intArg(argNodes, args, 1));
       case 'LLV':
@@ -597,6 +650,18 @@ extension CompiledFormulaEval on CompiledFormula {
         return COUNT(s(0), _intArg(argNodes, args, 1));
       case 'BARSLAST':
         return BARSLAST(s(0));
+      case 'BARSSINCE':
+        return BARSSINCE(s(0));
+      case 'BARSLASTCOUNT':
+        return BARSLASTCOUNT(s(0));
+      case 'HHVBARS':
+        return HHVBARS(s(0), _periodArg(argNodes, args, 1));
+      case 'LLVBARS':
+        return LLVBARS(s(0), _periodArg(argNodes, args, 1));
+      case 'SUMBARS':
+        return SUMBARS(s(0), s(1));
+      case 'VALUEWHEN':
+        return VALUEWHEN(s(0), s(1));
       case 'ABS':
         return ABS(s(0));
       case 'MAX':
@@ -607,18 +672,51 @@ extension CompiledFormulaEval on CompiledFormula {
         return IFF(s(0), s(1), s(2));
       case 'CROSS':
         return CROSS(s(0), s(1));
+      case 'EVERY':
+        return EVERY(s(0), _periodArg(argNodes, args, 1));
+      case 'EXIST':
+        return EXIST(s(0), _periodArg(argNodes, args, 1));
+      case 'LAST':
+        final a = _intArg(argNodes, args, 1);
+        final b = _intArg(argNodes, args, 2);
+        if (a < 0 || b < 0 || b > a) {
+          throw FormulaException('LAST 的参数必须满足 A>=B>=0');
+        }
+        return LAST(s(0), a, b);
+      case 'LONGCROSS':
+        return LONGCROSS(s(0), s(1), _periodArg(argNodes, args, 2));
+      case 'BETWEEN':
+        return BETWEEN(s(0), s(1), s(2));
+      case 'STD':
+        return STD(s(0), _periodArg(argNodes, args, 1, min: 2));
+      case 'STDP':
+        return STDP(s(0), _periodArg(argNodes, args, 1));
+      case 'AVEDEV':
+        return AVEDEV(s(0), _periodArg(argNodes, args, 1));
+      case 'SLOPE':
+        return SLOPE(s(0), _periodArg(argNodes, args, 1, min: 2));
+      case 'FORCAST':
+        return FORCAST(s(0), _periodArg(argNodes, args, 1, min: 2));
+      case 'SQRT':
+        return SQRT(s(0));
+      case 'POW':
+        return POW(s(0), s(1));
       case 'ZIG':
         return ZIG(s(0), _numArg(argNodes, args, 1));
       case 'ZIGA':
         return ZIGA(s(0), _numArg(argNodes, args, 1));
       case 'PEAK':
-        return PEAK(s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+        return PEAK(
+            s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
       case 'PEAKBARS':
-        return PEAKBARS(s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+        return PEAKBARS(
+            s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
       case 'TROUGH':
-        return TROUGH(s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+        return TROUGH(
+            s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
       case 'TROUGHBARS':
-        return TROUGHBARS(s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
+        return TROUGHBARS(
+            s(0), _numArg(argNodes, args, 1), _intArg(argNodes, args, 2));
       case 'BACKSET':
         return BACKSET(s(0), _intArg(argNodes, args, 1));
       case 'FILTER':
