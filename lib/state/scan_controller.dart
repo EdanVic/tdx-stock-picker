@@ -17,7 +17,16 @@ import '../quote/quote_provider.dart';
 import '../quote/tencent_provider.dart';
 import '../storage/storage.dart';
 
-enum ScanStatus { idle, fetchingList, fetchingKlines, computing, done, failed, cancelled }
+enum ScanStatus {
+  idle,
+  fetchingList,
+  fetchingKlines,
+  paused,
+  computing,
+  done,
+  failed,
+  cancelled
+}
 
 class ScanProgress {
   final ScanStatus status;
@@ -42,9 +51,14 @@ class ScanProgress {
     this.startedAt,
   });
 
-  /// 预计剩余时间（秒），数据不足时返回 null。
+  /// 预计剩余时间（秒），数据不足或暂停时返回 null。
   int? get etaSeconds {
-    if (startedAt == null || done == 0 || done >= total) return null;
+    if (status == ScanStatus.paused ||
+        startedAt == null ||
+        done == 0 ||
+        done >= total) {
+      return null;
+    }
     final elapsed = DateTime.now().difference(startedAt!).inSeconds;
     final per = elapsed / done;
     return (per * (total - done)).round();
@@ -74,19 +88,33 @@ class ScanProgress {
 }
 
 class ScanController extends ChangeNotifier {
+  static const kConsecutiveFailureLimit = 10;
+
   final ResultStore resultStore;
   final SettingsStore settingsStore;
+  final QuoteProvider Function(String source)? providerFactory;
+  final int quoteMaxRetry;
+  final Duration? requestInterval;
 
-  ScanController({ResultStore? resultStore, SettingsStore? settingsStore})
-      : resultStore = resultStore ?? ResultStore(),
+  ScanController({
+    ResultStore? resultStore,
+    SettingsStore? settingsStore,
+    this.providerFactory,
+    this.quoteMaxRetry = 3,
+    this.requestInterval,
+  })  : resultStore = resultStore ?? ResultStore(),
         settingsStore = settingsStore ?? SettingsStore();
 
   /// 数据源设置 → 行情 provider。auto（默认）：腾讯主源 + 东财兜底自动切换。
-  QuoteProvider _buildProvider(String source) => switch (source) {
-        SettingsStore.kTencent => TencentProvider(),
-        SettingsStore.kEastMoney => EastMoneyProvider(),
-        _ => MultiSourceProvider(TencentProvider(), EastMoneyProvider()),
-      };
+  QuoteProvider _buildProvider(String source) {
+    final custom = providerFactory;
+    if (custom != null) return custom(source);
+    return switch (source) {
+      SettingsStore.kTencent => TencentProvider(),
+      SettingsStore.kEastMoney => EastMoneyProvider(),
+      _ => MultiSourceProvider(TencentProvider(), EastMoneyProvider()),
+    };
+  }
 
   /// 停牌判定（腾讯股票列表无停牌标记）：按 K 线新旧估计。
   /// 日线末根早于 7 个自然日、分钟线末根早于 2 个自然日视为停牌/长期无成交。
@@ -104,18 +132,24 @@ class ScanController extends ChangeNotifier {
   /// 并发越高扫描越快，但越容易被行情接口临时限制；只影响扫描时长，
   /// 不影响选股结果。
   (int, Duration) _pacing(int concurrency) {
-    final c = concurrency.clamp(SettingsStore.kMinConcurrency,
-        SettingsStore.kMaxConcurrency);
+    final c = concurrency.clamp(
+        SettingsStore.kMinConcurrency, SettingsStore.kMaxConcurrency);
     return (c, Duration(milliseconds: (1000 / c).round()));
   }
 
-  ScanProgress _progress =
-      ScanProgress(status: ScanStatus.idle);
+  ScanProgress _progress = ScanProgress(status: ScanStatus.idle);
   ScanProgress get progress => _progress;
 
   /// 任务级临时缓存：code → K线，任务结束无条件清空（FR-06）。
   final Map<String, List<Kline>> _cache = {};
   bool _cancelled = false;
+
+  /// 连续最终失败达到阈值后协作暂停；成功一只即清零。
+  bool _networkPauseRequested = false;
+  int _consecutiveFetchFailures = 0;
+  int _lastOk = 0;
+  int _lastFailed = 0;
+  Completer<void>? _resumeCompleter;
 
   /// 最近一次选股结果（done 状态后可用）。
   ScanResult? lastResult;
@@ -123,15 +157,66 @@ class ScanController extends ChangeNotifier {
   bool get isRunning =>
       _progress.status == ScanStatus.fetchingList ||
       _progress.status == ScanStatus.fetchingKlines ||
+      _progress.status == ScanStatus.paused ||
       _progress.status == ScanStatus.computing;
+
+  bool get isNetworkPaused => _progress.status == ScanStatus.paused;
 
   void _set(ScanProgress p) {
     _progress = p;
     notifyListeners();
   }
 
+  void _releasePause() {
+    final completer = _resumeCompleter;
+    _resumeCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+  }
+
+  Future<void> _waitIfNetworkPaused() async {
+    if (_cancelled || !_networkPauseRequested) return;
+    final completer = _resumeCompleter ??= Completer<void>();
+    await completer.future;
+  }
+
+  void _onKlineProgress(int done, int ok, int failed) {
+    if (ok > _lastOk) _consecutiveFetchFailures = 0;
+    if (failed > _lastFailed) {
+      _consecutiveFetchFailures += failed - _lastFailed;
+    }
+    _lastOk = ok;
+    _lastFailed = failed;
+    _set(_progress.copyWith(done: done, ok: ok, failed: failed));
+    if (!_cancelled &&
+        !_networkPauseRequested &&
+        _consecutiveFetchFailures >= kConsecutiveFailureLimit) {
+      _networkPauseRequested = true;
+      _set(_progress.copyWith(
+        status: ScanStatus.paused,
+        error: '连续 $kConsecutiveFailureLimit 只标的取数失败，任务已暂停。'
+            '请手动切换网络后点击“继续选股”。',
+      ));
+    }
+  }
+
+  /// 用户手动切换网络后续跑：保留队列、进度与失败统计，不从头执行。
+  void resumeAfterNetworkChange() {
+    if (!isNetworkPaused) return;
+    _consecutiveFetchFailures = 0;
+    _networkPauseRequested = false;
+    _set(_progress.copyWith(
+      status: ScanStatus.fetchingKlines,
+      error: '',
+    ));
+    _releasePause();
+  }
+
   void cancel() {
-    if (isRunning) _cancelled = true;
+    if (isRunning) {
+      _cancelled = true;
+      _networkPauseRequested = false;
+      _releasePause();
+    }
   }
 
   /// 手动清理全部缓存（设置页兜底按钮，FR-06）。
@@ -143,6 +228,11 @@ class ScanController extends ChangeNotifier {
   Future<ScanResult?> run(Strategy strategy) async {
     if (isRunning) return null;
     _cancelled = false;
+    _networkPauseRequested = false;
+    _consecutiveFetchFailures = 0;
+    _lastOk = 0;
+    _lastFailed = 0;
+    _resumeCompleter = null;
     _cache.clear();
     lastResult = null;
     final startedAt = DateTime.now();
@@ -150,17 +240,24 @@ class ScanController extends ChangeNotifier {
 
     try {
       // 0) 读取设置：扫描并发数 + 数据源，并构建本次任务专用的行情客户端
-      final (conc, interval) = _pacing(await settingsStore.loadConcurrency());
+      final (conc, defaultInterval) =
+          _pacing(await settingsStore.loadConcurrency());
+      final interval = requestInterval ?? defaultInterval;
       final source = await settingsStore.loadDataSource();
-      final client = QuoteClient(_buildProvider(source),
-          concurrency: conc, minInterval: interval);
+      final client = QuoteClient(
+        _buildProvider(source),
+        concurrency: conc,
+        minInterval: interval,
+        maxRetry: quoteMaxRetry,
+      );
 
       // ① 拉取股票基础列表并按范围过滤
       final all = await client.stockList(strategy.scope.markets);
       final stocks = all.where((s) {
         if (strategy.scope.excludeST && s.isST) return false;
         if (strategy.scope.excludeSuspended && s.isSuspended) return false;
-        if (strategy.scope.excludeDelisting && s.name.contains('退')) return false;
+        if (strategy.scope.excludeDelisting && s.name.contains('退'))
+          return false;
         return true;
       }).toList();
 
@@ -186,11 +283,13 @@ class ScanController extends ChangeNotifier {
         strategy.kline.period,
         strategy.kline.count,
         isCancelled: () => _cancelled,
+        waitIfPaused: _waitIfNetworkPaused,
         concurrency: conc,
         minInterval: interval,
-        onProgress: (done, ok, failed) => _set(_progress.copyWith(
-            done: done, ok: ok, failed: failed)),
+        onProgress: _onKlineProgress,
       );
+      // 即使失败阈值恰好由队列最后一根触发，也必须先等待用户选择。
+      await _waitIfNetworkPaused();
       if (_cancelled) {
         clearCache();
         _set(ScanProgress(status: ScanStatus.cancelled));
