@@ -28,15 +28,36 @@ class HelpPage extends StatelessWidget {
           'ema(x, n)   指数移动平均（span=N）\n'
           'sma(x, n, m) 通达信递推平均：y = (x*m + y*(n-m)) / n\n'
           'ref(x, n)   引用 N 根前的值；n 为负引用未来（未来函数）\n'
-          'llv(x, n)   最近 N 根最低值\n'
-          'hhv(x, n)   最近 N 根最高值\n'
+          'llv(x, n) / hhv(x, n)   最近 N 根最低值 / 最高值\n'
           'sum(x, n)   最近 N 根求和\n'
           'count(x, n) 最近 N 根内 x 非 0 的天数\n'
-          'barslast(c) 上一次 c 成立到当前的周期数（当根为 0，从未成立为无效值）\n'
-          'cross(a, b) a 上穿 b\n'
-          'if(c, a, b) 条件选择\n'
+          'barslast(c) 上一次 c 成立到当前的周期数\n'
+          'cross(a, b) a 上穿 b   if(c, a, b) 条件选择\n'
           'abs(x) 绝对值   max(a, b) 取大   min(a, b) 取小\n'
-          'filter(cond, n) 信号去抖：触发后 n 根内不再触发（非未来函数）'
+          'filter(cond, n) 信号去抖（非未来函数）'
+    ),
+    (
+      '递归与进阶序列函数',
+      'dma(x, a)   动态递推：y = a*x + (1-a)*上次 y\n'
+          '            a 取 0~1，可为常量或逐根变化的序列\n'
+          'valuewhen(c, x) 条件成立时取 x，否则保持上次取值\n'
+          'wma(x, n)   N 日线性加权平均，最新一根权重最大\n'
+          'barssince(c) 第一次条件成立到当前的周期数\n'
+          'barslastcount(c) 截至当前连续成立的周期数\n'
+          'hhvbars(x, n) / llvbars(x, n) 最高 / 最低点距离当前的周期数\n'
+          'sumbars(x, a) 向前累计达到 a 所需的最小根数（含当前）'
+    ),
+    (
+      '区间条件 / 统计与数学',
+      'every(c, n) 最近 N 根每根都成立\n'
+          'exist(c, n) 最近 N 根至少一根成立\n'
+          'last(c, a, b) 前 A 根到前 B 根持续成立，A>=B>=0\n'
+          'longcross(a, b, n) 连续 N 根在下方后，本根上穿\n'
+          'between(a, b, c) A 位于 B、C 之间（含边界，可反序）\n'
+          'std / stdp(x, n) 样本 / 总体标准差\n'
+          'avedev(x, n) 平均绝对偏差\n'
+          'slope / forcast(x, n) 线性回归斜率 / 当前预测值\n'
+          'sqrt(x) 开平方   pow(x, y) X 的 Y 次幂'
     ),
     (
       '未来函数（⚠️ 信号可能漂移）',
@@ -66,9 +87,11 @@ class HelpPage extends StatelessWidget {
           '最近 N 根内存在信号：放宽时间窗口，适合回踩类形态。'
     ),
     (
-      '已知限制（V1 MVP）',
-      '不支持跨周期引用、绘图语句；\n'
-          'MACD 请按 dif/dea 公式书写；函数参数中的周期 n 必须是整数常量。\n'
+      '参数与已知限制',
+      '不支持跨周期引用、绘图语句；MACD 请按 dif/dea 公式书写。\n'
+          '周期 n 必须是整数常量；std/slope/forcast 要求 n>=2。\n'
+          'dma 的 a、sumbars 的 a、pow 的 y 支持序列参数。\n'
+          '数值滚动窗口未满或含无效值时输出无效值。\n'
           '除未来函数族外，引擎第 i 根结果仅依赖第 i 根及之前的数据。'
     ),
   ];
